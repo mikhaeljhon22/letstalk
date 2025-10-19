@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Notif Test</title>
+</head>
+<body>
+  <h1>Notifikasi</h1>
+  <ul id="notif-list"></ul>
+
+  <script>
+    function getCookie(name) {
+      const value = `; ${document.cookie}`;
+      const parts = value.split(`; ${name}=`);
+      if (parts.length === 2) return parts.pop().split(';').shift();
+    }
+
+    const userID = getCookie('userID');
+    console.log('UserID:', userID);
+
+    async function fetchNotifications() {
+      try {
+        const response = await fetch('http://localhost:8081/api/list/notif');
+        const data = await response.json();
+        console.log('Data dari API:', data);
+
+        let messageText = '';
+
+        // Cari pesan untuk userID di berbagai bentuk data
+        if (Array.isArray(data.message)) {
+          messageText = data.message.find(msg => typeof msg === 'string' && msg.includes(`${userID}:`)) || '';
+        } else if (typeof data.message === 'string') {
+          if (data.message.includes(`${userID}:`)) messageText = data.message;
+        } else if (typeof data.message === 'object' && data.message !== null) {
+          for (const key in data.message) {
+            const val = data.message[key];
+            if (typeof val === 'string' && val.includes(`${userID}:`)) {
+              messageText = val;
+              break;
+            }
+          }
+        }
+
+        if (!messageText) {
+          console.log('Tidak ada notifikasi untuk userID ini.');
+          return;
+        }
+
+        // Ambil bagian setelah userID:
+        let extractedText = messageText.split(`${userID}:`).pop().trim();
+
+        // Pecah dengan banyak kemungkinan pemisah kalimat
+        const sentences = extractedText
+          .split(/(?<=[.!?])\s+|[\n|,;]+/)
+          .map(s => s.trim())
+          .filter(Boolean);
+
+        const lastSentence = sentences.length > 0
+          ? sentences[sentences.length - 1]
+          : extractedText;
+
+        console.log('Kalimat terakhir:', lastSentence);
+
+        const notifList = document.getElementById('notif-list');
+        const li = document.createElement('li');
+        li.textContent = lastSentence;
+        notifList.appendChild(li);
+
+      } catch (err) {
+        console.error('Fetch error:', err);
+      }
+    }
+
+    fetchNotifications();
+  </script>
+</body>
+</html>

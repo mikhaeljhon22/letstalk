@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WebSocket Chat</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+        }
+
+        #chat {
+            border: 1px solid #ccc;
+            height: 300px;
+            overflow-y: auto;
+            padding: 10px;
+            margin-bottom: 10px;
+            border-radius: 5px;
+            background: #fafafa;
+        }
+
+        #message {
+            width: 80%;
+            padding: 8px;
+        }
+
+        button {
+            padding: 8px 12px;
+            cursor: pointer;
+        }
+
+        .msg-in {
+            background-color: #f1f1f1;
+            padding: 6px 8px;
+            margin: 3px 0;
+            border-radius: 5px;
+            text-align: left;
+        }
+
+        .msg-out {
+            background-color: #d8ffd8;
+            padding: 6px 8px;
+            margin: 3px 0;
+            border-radius: 5px;
+            text-align: right;
+        }
+
+        .system {
+            color: gray;
+            font-style: italic;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+    <h2>💬 WebSocket Chat</h2>
+    <div id="chat"></div>
+    <input type="text" id="message" placeholder="Type your message..." />
+    <button onclick="sendMessage()">Send</button>
+
+    <script>
+        // --- Ambil cookie ---
+        function getCookie(name) {
+            const value = `; ${document.cookie}`;
+            const parts = value.split(`; ${name}=`);
+            if (parts.length === 2) return parts.pop().split(';').shift();
+            return null;
+        }
+
+        // --- Ambil token & username dari cookie ---
+        const token = getCookie("token");
+        const username = getCookie("username");
+
+        if (!token || !username) {
+            alert("❌ Token atau username tidak ditemukan di cookie. Pastikan sudah login.");
+            throw new Error("Missing token or username");
+        }
+
+      
+        // --- Ambil nama channel dari URL (/chat/<channel>) ---
+        const pathParts = window.location.pathname.split('/').filter(Boolean);
+        const channel = pathParts[pathParts.length - 1];
+        console.log("Channel:", channel);
+
+         async function guardGroup() {
+    try {
+        const res = await fetch(`/api/guard/group/${channel}`, {
+            method: 'GET',
+            headers: {
+                'Authorization': `Bearer ${token}`,
+                'Content-Type': 'application/json'
+            }
+        });
+
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+        const data = await res.json();
+        console.log(data.message);
+
+        if (data.message ) {
+            // ✅ User diizinkan, biarkan halaman tetap tampil
+            console.log("✔️ Kamu sudah join grup");
+        } else {
+            // ❌ User belum join grup
+            alert("⚠️ Kamu belum join grup ini.");
+            // Opsional: redirect ke halaman lain
+        }
+    } catch (err) {
+        alert(err)
+        console.error("Gagal memeriksa grup:", err);
+        alert("⚠️ Terjadi kesalahan saat memeriksa grup.");
+    }
+}
+
+  async function onlyAdmin() {
+    try {
+        const res = await fetch(`/api/check/onlyAdmin/${channel}`);
+
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+        const data = await res.json();
+        console.log("Admin data:", data);
+
+        const adminIDs = Array.isArray(data.adminID) ? data.adminID : [data.adminID];
+        const userID = getCookie("userID"); // pastikan cookie userID ada
+        const messageInput = document.getElementById("message");
+
+        let infoBox = document.getElementById("adminNotice");
+        if (!infoBox) {
+            infoBox = document.createElement("p");
+            infoBox.id = "adminNotice";
+            infoBox.style.color = "red";
+            infoBox.style.fontWeight = "bold";
+            infoBox.style.marginTop = "5px";
+            messageInput.parentNode.insertBefore(infoBox, messageInput.nextSibling);
+        }
+
+        // ✅ perubahan di sini:
+        // Jika adminID kosong → semua boleh chat
+        if (adminIDs.length === 0) {
+            messageInput.disabled = false;
+            infoBox.textContent = "";
+            console.log("💬 Tidak ada admin terdaftar — semua boleh chat.");
+            return;
+        }
+
+        // Jika adminID ada, baru cek apakah user termasuk admin
+const isAdmin = adminIDs.some(id => String(id) === String(userID) || id === username);
+        console.log("userid " + userID)
+        if (!isAdmin) {
+            messageInput.disabled = true;
+            infoBox.textContent = "🚫 Only admin can message";
+        } else {
+            messageInput.disabled = false;
+            infoBox.textContent = "";
+        }
+    } catch (err) {
+        console.error("Gagal memeriksa admin:", err);
+    }
+}
+
+        // --- UI setup ---
+        const chatDiv = document.getElementById("chat");
+        const messageInput = document.getElementById("message");
+
+        // ✅ Fungsi untuk menambahkan pesan ke layar
+        function appendMessage(text, type = "in", sender = "") {
+            const p = document.createElement("p");
+            p.className = type === "system" ? "system" : (type === "in" ? "msg-in" : "msg-out");
+            
+            // Jika pesan dari orang lain → tampilkan nama
+            // Jika dari diri sendiri → tampilkan hanya pesannya
+            if (type === "in" && sender) {
+                p.textContent = `${sender}: ${text}`;
+            } else {
+                p.textContent = text;
+            }
+
+            chatDiv.appendChild(p);
+            chatDiv.scrollTop = chatDiv.scrollHeight;
+        }
+
+        // --- Fungsi untuk memuat chat lama ---
+        async function loadChat() {
+            appendMessage("⏳ Memuat pesan sebelumnya...", "system");
+
+            try {
+                const res = await fetch(`/api/list/chatGroup/${channel}`);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+                const data = await res.json();
+                chatDiv.innerHTML = ""; // bersihkan dulu
+
+                data.message
+                    .sort((a, b) => new Date(a.time) - new Date(b.time))
+                    .forEach(msg => {
+                        const type = msg.username === username ? "out" : "in";
+                        appendMessage(msg.message, type, msg.username);
+                    });
+
+                if (data.message.length === 0) {
+                    appendMessage("Belum ada pesan di channel ini.", "system");
+                }
+            } catch (err) {
+                console.error("Gagal memuat riwayat chat:", err);
+                appendMessage("⚠️ Gagal memuat riwayat chat.", "system");
+            }
+        }
+
+        // --- Panggil saat halaman dimuat ---
+        loadChat();
+        guardGroup();
+        onlyAdmin();
+
+        // --- Koneksi WebSocket ---
+        const wsUrl = `ws://localhost:8081/ws?token=${token}&channel=${channel}`;
+        console.log("Connecting to:", wsUrl);
+        const ws = new WebSocket(wsUrl);
+
+        ws.onopen = () => {
+            appendMessage(`🔗 Connected as "${username}" to channel "${channel}"`, "system");
+
+            // Kirim sinyal join
+            ws.send(JSON.stringify({
+                channel,
+                message: [channel, ""],
+                from: username
+            }));
+        };
+
+        ws.onmessage = (event) => {
+            try {
+                const msg = JSON.parse(event.data);
+                if (msg.channel && msg.channel === channel) {
+                    const type = msg.from === username ? "out" : "in";
+                    const text = Array.isArray(msg.message) ? msg.message[1] : msg.message;
+                    appendMessage(text, type, msg.from);
+                } else {
+                    console.log("📦 Pesan dari channel lain:", msg.channel);
+                }
+            } catch (err) {
+                console.error("❗ Invalid message format:", event.data);
+            }
+        };
+
+        ws.onclose = (event) => {
+            appendMessage(`❌ Disconnected. Code: ${event.code} | Reason: ${event.reason || "No reason"}`, "system");
+        };
+
+        ws.onerror = (err) => {
+            console.error("⚠️ WebSocket error:", err);
+            appendMessage("⚠️ WebSocket error. Check console for details.", "system");
+        };
+
+        // --- Fungsi kirim pesan ---
+        function sendMessage() {
+            const text = messageInput.value.trim();
+            if (!text || ws.readyState !== WebSocket.OPEN) return;
+
+            const msg = {
+                channel,
+                message: [channel, text],
+                from: username
+            };
+
+            ws.send(JSON.stringify(msg));
+            appendMessage(text, "out"); // ✅ tanpa nama untuk diri sendiri
+            messageInput.value = "";
+        }
+
+        // --- Tekan Enter untuk kirim ---
+        messageInput.addEventListener("keypress", (e) => {
+            if (e.key === "Enter") sendMessage();
+        });
+    </script>
+</body>
+</html>

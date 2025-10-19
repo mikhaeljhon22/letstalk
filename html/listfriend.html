@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Fetch Friends</title>
+  <style>
+    body { font-family: system-ui, sans-serif; padding: 20px; }
+    #status { margin-bottom: 10px; color: #444; }
+    ul { padding-left: 20px; list-style-type: none; }
+    li {
+      margin: 6px 0;
+      padding: 8px 12px;
+      background: #f0f0f0;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background 0.2s;
+      white-space: pre-wrap;
+    }
+    li:hover { background: #d0ebff; }
+    .error { color: #b00020; }
+  </style>
+</head>
+<body>
+  <h1>Random Friends</h1>
+  <div id="status">Klik tombol untuk memuat daftar teman.</div>
+  <button id="loadBtn">Muat daftar</button>
+  <ul id="friends"></ul>
+
+  <script>
+    const TOKEN_COOKIE_NAME = 'token';
+
+    function getCookie(name) {
+      const cookies = document.cookie ? document.cookie.split('; ') : [];
+      for (const c of cookies) {
+        const [k, ...v] = c.split('=');
+        if (k === name) return decodeURIComponent(v.join('='));
+      }
+      return null;
+    }
+
+    function renderFriends(items) {
+      console.log("🧩 Items to render:", items);
+      const ul = document.getElementById('friends');
+      ul.innerHTML = '';
+
+      if (!Array.isArray(items) || items.length === 0) {
+        ul.innerHTML = '<li>(tidak ada data)</li>';
+        return;
+      }
+
+      items.forEach((it, idx) => {
+        // Tangani semua kemungkinan nama field (case-sensitive)
+        const username =
+          it.username ||
+          it.Username ||
+          it.USERNAME ||
+          it.user_name ||
+          it.UserName ||
+          it.name ||
+          it.Name ||
+          it.display_name ||
+          it.DisplayName ||
+          it.nickname ||
+          it.Nickname ||
+          it.handle ||
+          it.profile?.username ||
+          it.profile?.Username ||
+          it.user?.username ||
+          it.user?.Username ||
+          it.friend?.username ||
+          it.friend?.Username ||
+          null;
+
+        const li = document.createElement('li');
+        li.textContent = username ? username : JSON.stringify(it);
+
+        li.addEventListener('click', () => {
+          if (username) {
+            const cleanName = encodeURIComponent(username);
+            const target = `/chat/${cleanName}`;
+            console.log(`➡️ Mengarahkan ke: ${target}`);
+            window.location.href = target;
+          } else {
+            console.warn(`❗ Objek ke-${idx + 1} tidak memiliki username:`, it);
+            alert('Tidak ditemukan username pada data ini.\nCek console untuk detailnya.');
+          }
+        });
+
+        ul.appendChild(li);
+      });
+    }
+
+    function setStatus(text, isError = false) {
+      const st = document.getElementById('status');
+      st.textContent = text;
+      st.className = isError ? 'error' : '';
+    }
+
+    async function loadFriends() {
+      setStatus('Mencari token di cookie...');
+      const token = getCookie(TOKEN_COOKIE_NAME);
+
+      if (!token) {
+        setStatus(`Token tidak ditemukan di cookie. Pastikan cookie bernama "${TOKEN_COOKIE_NAME}" tersedia.`, true);
+        return;
+      }
+
+      setStatus('Melakukan request ke /api/random/friend ...');
+
+      try {
+        const res = await fetch('/api/random/friend', {
+          method: 'GET',
+          headers: {
+            'Accept': 'application/json',
+            'Authorization': 'Bearer ' + token
+          }
+        });
+
+        if (!res.ok) {
+          let errText = `${res.status} ${res.statusText}`;
+          try {
+            const j = await res.json();
+            errText += ' — ' + (j.message || JSON.stringify(j));
+          } catch (_) {}
+          throw new Error(errText);
+        }
+
+        const data = await res.json();
+        console.log("📦 Response API:", data);
+
+        let list = [];
+        if (Array.isArray(data)) list = data;
+        else if (Array.isArray(data.result)) list = data.result;
+        else if (Array.isArray(data.friends)) list = data.friends;
+        else if (Array.isArray(data.data)) list = data.data;
+        else if (data.Username || data.username || data.user) list = [data];
+
+        renderFriends(list);
+        setStatus('Berhasil memuat ' + list.length + ' item.');
+
+      } catch (err) {
+        console.error(err);
+        setStatus('Gagal mengambil data: ' + err.message, true);
+      }
+    }
+
+    document.getElementById('loadBtn').addEventListener('click', loadFriends);
+  </script>
+</body>
+</html>

@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebSocket Chat</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        #chat { border: 1px solid #ccc; height: 300px; overflow-y: scroll; padding: 10px; margin-bottom: 10px; }
+        #message { width: 80%; padding: 5px; }
+        button { padding: 5px 10px; }
+        .msg-in { background-color: #f0f0f0; padding: 5px; margin: 2px 0; border-radius: 4px; }
+        .msg-out { background-color: #d0f0d0; padding: 5px; margin: 2px 0; border-radius: 4px; text-align: right; }
+    </style>
+</head>
+<body>
+    <h2>WebSocket Chat</h2>
+    <div id="chat"></div>
+    <input type="text" id="message" placeholder="Type your message...">
+    <button onclick="sendMessage()">Send</button>
+
+    <script>
+        // --- Ambil cookie berdasarkan nama ---
+        function getCookie(name) {
+            const value = `; ${document.cookie}`;
+            const parts = value.split(`; ${name}=`);
+            if (parts.length === 2) return parts.pop().split(';').shift();
+            return null;
+        }
+
+        // --- Ambil token dan username dari cookie ---
+        const token = getCookie("token");
+        const username = getCookie("username");
+
+        if (!token || !username) {
+            alert("Token atau username tidak ditemukan di cookie. Pastikan sudah login.");
+            throw new Error("Token atau username tidak ada.");
+        }
+
+        // --- Ambil friend dari URL (/chat/<friend>) ---
+        const pathParts = window.location.pathname.split('/').filter(Boolean);
+        const friend = pathParts[pathParts.length - 1] || "general";
+
+        // --- Tentukan channel unik untuk dua user ---
+        const channel = [username, friend].sort().join(":");
+        const chatDiv = document.getElementById("chat");
+        const messageInput = document.getElementById("message");
+
+        // --- Fungsi menambahkan pesan ke chat ---
+        function appendMessage(text, type = "in") {
+            const p = document.createElement("p");
+            p.textContent = text;
+            p.className = type === "in" ? "msg-in" : "msg-out";
+            chatDiv.appendChild(p);
+            chatDiv.scrollTop = chatDiv.scrollHeight;
+        }
+
+        // --- Ambil riwayat chat dari server ---
+        async function loadChatHistory() {
+        try {
+            const res = await fetch(`/api/list/chat/${friend}`, {
+                method: "GET",
+                headers: {
+                    "Authorization": `Bearer ${token}`,
+                    "Content-Type": "application/json"
+                }
+            });
+
+            if (!res.ok) {
+                throw new Error(`Gagal memuat riwayat chat: ${res.status}`);
+            }
+
+            const history = await res.json();
+
+            // --- Gabungkan semua pesan dari dua sisi ---
+            const allMessages = [];
+
+            // Pesan dari user sendiri
+            if (history.data && Array.isArray(history.data)) {
+                history.data.forEach((data) => {
+                    allMessages.push({
+                        from: friend,
+                        text: data || data.text || data.content || "",
+                        time: data.time || null
+                    });
+                });
+            }
+
+            // Pesan dari teman
+            if (history.friendChat && Array.isArray(history.friendChat)) {
+                history.friendChat.forEach((data) => {
+                    allMessages.push({
+                        from: username,
+                        text: data || data.text || data.content || "",
+                        time: data.time || null
+                    });
+                });
+            }
+
+            // --- Urutkan pesan berdasarkan waktu (jika ada field waktu) ---
+            allMessages.sort((a, b) => {
+                if (a.time && b.time) return new Date(a.time) - new Date(b.time);
+                return 0; // kalau tidak ada waktu, biarkan urut seperti input
+            });
+
+            // --- Tampilkan ke UI ---
+            allMessages.forEach((msg) => {
+                const type = msg.from === username ? "out" : "in";
+                appendMessage(msg.text, type);
+            });
+
+        } catch (err) {
+            console.error("Error loading chat history:", err);
+            appendMessage("⚠️ Gagal memuat riwayat chat.", "in");
+        }
+    }
+
+        // --- Kirim pesan ---
+        function sendMessage(text = null) {
+            if (text === null) text = messageInput.value.trim();
+            if (ws.readyState !== WebSocket.OPEN) return;
+
+            const msg = {
+                channel: channel,
+                message: [`${username}:${friend}`, text],
+                from: username
+            };
+            ws.send(JSON.stringify(msg));
+
+            if (text) {
+                appendMessage(text, "out");
+                messageInput.value = "";
+            }
+        }
+
+        // --- Jalankan ---
+        loadChatHistory().then(() => {
+            // Setelah riwayat dimuat, buka koneksi WebSocket
+            const wsUrl = `ws://localhost:8081/ws?token=${token}&channel=${channel}`;
+            console.log("Connecting to WebSocket:", wsUrl);
+            ws = new WebSocket(wsUrl);
+
+            ws.onopen = () => {
+                appendMessage(`Connected as "${username}". Chatting with "${friend}" on channel: ${channel}`, "in");
+                sendMessage(""); // pesan kosong saat pertama kali load
+            };
+
+            ws.onmessage = (event) => {
+                try {
+                    const msg = JSON.parse(event.data);
+                    const type = msg.from === username ? "out" : "in";
+                    appendMessage(msg.message, type);
+                } catch (err) {
+                    console.error("Invalid message:", event.data);
+                }
+            };
+
+            ws.onclose = (event) => {
+                appendMessage(`Disconnected. Code: ${event.code}, Reason: ${event.reason}`, "in");
+            };
+
+            ws.onerror = (err) => {
+                console.error("WebSocket error:", err);
+                appendMessage("WebSocket error. Check console for details.", "in");
+            };
+        });
+
+        messageInput.addEventListener("keypress", (e) => {
+            if (e.key === "Enter") sendMessage();
+        });
+    </script>
+</body>
+</html>
