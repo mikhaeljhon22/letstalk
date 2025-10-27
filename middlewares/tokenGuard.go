@@ -11,6 +11,7 @@ var sharedKey = []byte("sercrethatmaycontainch@r$32chars")
 
 type TokenClaims struct {
 	TokenClaims string `json:"tokenClaims"`
+	UserID      int    `json:"userID"`
 }
 
 func JWTVerif(next http.HandlerFunc) http.HandlerFunc {
@@ -42,7 +43,6 @@ func JWTVerif(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 
-		// Jika valid, teruskan ke handler berikutnya
 		next(w, r)
 	}
 }

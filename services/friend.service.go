@@ -36,3 +36,23 @@ func (friendService *FriendService) ListGroup(userID int) []entitys.Groups {
 func (friendService *FriendService) GuardGroup(username string, groupName string) bool {
 	return friendService.friendRepo.GuardGroup(username, groupName)
 }
+
+func (friendService *FriendService) AddFriend(requesterID int, friendID int) string {
+	return friendService.friendRepo.AddFriend(requesterID, friendID)
+}
+
+func (friendService *FriendService) ListRequestedFriend(userID int) []entitys.UsersLetstalk {
+	return friendService.friendRepo.ListRequestedFriend(userID)
+}
+
+func (friendService *FriendService) AcceptRequestFriend(userID int, requesterID int) string {
+	return friendService.friendRepo.AcceptRequestFriend(userID, requesterID)
+}
+
+func (friendService *FriendService) CreateGroupWithDeadline(name string, deadline string, userID int) bool {
+	return friendService.friendRepo.CreateGroupWithDeadline(name, deadline, userID)
+}
+
+func (friendService *FriendService) SignUpWithReferral(userID int, referralCode string) string {
+	return friendService.friendRepo.SignUpWithReferral(userID, referralCode)
+}

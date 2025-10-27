@@ -2,12 +2,16 @@ package ports
 
 import (
 	"letstalk/entitys"
+
+	"gorm.io/gorm"
 )
 
-type FriendRepositoryImpl struct{}
+type FriendRepositoryImpl struct {
+	db *gorm.DB
+}
 
-func NewFriendRepository() {
-	return
+func NewFriendRepository(db *gorm.DB) *FriendRepositoryImpl {
+	return &FriendRepositoryImpl{}
 }
 
 type FriendRepository interface {
@@ -18,4 +22,9 @@ type FriendRepository interface {
 	CreateGroup(name string, userID int) bool
 	ListGroup(userID int) []entitys.Groups
 	GuardGroup(username string, groupName string) bool
+	AddFriend(requesterID int, friendID int) string
+	ListRequestedFriend(userID int) []entitys.UsersLetstalk
+	AcceptRequestFriend(userID int, requesterID int) string
+	CreateGroupWithDeadline(name string, deadline string, userID int) bool
+	SignUpWithReferral(userID int, refferalCode string) string
 }

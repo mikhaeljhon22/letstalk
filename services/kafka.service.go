@@ -12,6 +12,7 @@ type KafkaService struct {
 }
 
 func EmitService(topic string, message []byte) {
+
 	config := sarama.NewConfig()
 	config.Producer.Return.Successes = true
 	config.Producer.Retry.Max = 5

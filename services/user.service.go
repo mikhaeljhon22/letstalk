@@ -1,6 +1,7 @@
 package services
 
 import (
+	"fmt"
 	"letstalk/entitys"
 	"sync"
 
@@ -30,6 +31,7 @@ func CheckPasswordHash(password, hash string) bool {
 func (s *UserService) FindUserID(username string) int {
 	var user entitys.UsersLetstalk
 	s.db.Where("username = ?", username).First(&user)
+	fmt.Print(user.ID)
 	return user.ID
 }
 

@@ -649,6 +649,196 @@ func (fc *FriendController) CheckAdminCanChatOrNo(w http.ResponseWriter, r *http
 	json.NewEncoder(w).Encode(Response{AdminID: adminID})
 }
 
+func (fc *FriendController) AddFriend(w http.ResponseWriter, r *http.Request) {
+	authHeader := r.Header.Get("Authorization")
+	if authHeader == "" {
+		http.Error(w, "missing Authorization header", http.StatusUnauthorized)
+		return
+	}
+
+	type Response struct {
+		Message string `json:"message"`
+	}
+
+	partHeader := strings.SplitN(authHeader, "Bearer ", 2)
+	if len(partHeader) < 2 || strings.TrimSpace(partHeader[1]) == "" {
+		http.Error(w, "invalid token format", http.StatusUnauthorized)
+		return
+	}
+
+	jwtToken := partHeader[1]
+
+	verifiedToken, err := jwt.Verify(jwt.HS256, SharedKey, []byte(jwtToken))
+	if err != nil {
+		http.Error(w, "invalid token", http.StatusUnauthorized)
+		return
+	}
+
+	var claims TokenClaims
+	err = verifiedToken.Claims(&claims)
+	if err != nil {
+		http.Error(w, "invalid claims", http.StatusUnauthorized)
+		return
+	}
+	path := strings.TrimPrefix(r.URL.Path, "/api/add/friend/")
+	if path == "" {
+		http.Error(w, "Missing chat group identifier", http.StatusBadRequest)
+		return
+	}
+
+	friendID := fc.s.FindUserID(path)
+	userID := claims.UserID
+	addFriend := fc.friendService.AddFriend(userID, friendID)
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(Response{Message: addFriend})
+}
+
+func (fc *FriendController) ListRequestedFriend(w http.ResponseWriter, r *http.Request) {
+	authHeader := r.Header.Get("Authorization")
+	if authHeader == "" {
+		http.Error(w, "missing Authorization header", http.StatusUnauthorized)
+		return
+	}
+
+	type Response struct {
+		Message []string `json:"message"`
+	}
+
+	partHeader := strings.SplitN(authHeader, "Bearer ", 2)
+	if len(partHeader) < 2 || strings.TrimSpace(partHeader[1]) == "" {
+		http.Error(w, "invalid token format", http.StatusUnauthorized)
+		return
+	}
+
+	jwtToken := partHeader[1]
+
+	verifiedToken, err := jwt.Verify(jwt.HS256, SharedKey, []byte(jwtToken))
+	if err != nil {
+		http.Error(w, "invalid token", http.StatusUnauthorized)
+		return
+	}
+
+	var claims TokenClaims
+	err = verifiedToken.Claims(&claims)
+	if err != nil {
+		http.Error(w, "invalid claims", http.StatusUnauthorized)
+		return
+	}
+	path := strings.TrimPrefix(r.URL.Path, "/profile/user/")
+	if path == "" {
+		http.Error(w, "Missing chat group identifier", http.StatusBadRequest)
+		return
+	}
+
+	userID := claims.UserID
+	listRequestedFriends := fc.friendService.ListRequestedFriend(userID)
+
+	for _, users := range listRequestedFriends {
+		var user []string
+		user = append(user, users.Username)
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(Response{Message: user})
+	}
+}
+
+func (fc *FriendController) AcceptRequestFriend(w http.ResponseWriter, r *http.Request) {
+	authHeader := r.Header.Get("Authorization")
+	if authHeader == "" {
+		http.Error(w, "missing Authorization header", http.StatusUnauthorized)
+		return
+	}
+
+	type Response struct {
+		Message string `json:"message"`
+	}
+
+	partHeader := strings.SplitN(authHeader, "Bearer ", 2)
+	if len(partHeader) < 2 || strings.TrimSpace(partHeader[1]) == "" {
+		http.Error(w, "invalid token format", http.StatusUnauthorized)
+		return
+	}
+
+	jwtToken := partHeader[1]
+
+	verifiedToken, err := jwt.Verify(jwt.HS256, SharedKey, []byte(jwtToken))
+	if err != nil {
+		http.Error(w, "invalid token", http.StatusUnauthorized)
+		return
+	}
+
+	var claims TokenClaims
+	err = verifiedToken.Claims(&claims)
+	if err != nil {
+		http.Error(w, "invalid claims", http.StatusUnauthorized)
+		return
+	}
+	path := strings.TrimPrefix(r.URL.Path, "")
+	if path == "" {
+		http.Error(w, "Missing chat group identifier", http.StatusBadRequest)
+		return
+	}
+
+	requesterID := fc.s.FindUserID(path)
+	userID := claims.UserID
+	acc := fc.friendService.AcceptRequestFriend(userID, requesterID)
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(Response{Message: acc})
+}
+
+func (fc *FriendController) CreateGroupWithDeadline(w http.ResponseWriter, r *http.Request) {
+	authHeader := r.Header.Get("Authorization")
+	if authHeader == "" {
+		http.Error(w, "missing Authorization header", http.StatusUnauthorized)
+		return
+	}
+
+	type Response struct {
+		Message string `json:"message"`
+	}
+
+	type Request struct {
+		Name     string `json:"name"`
+		Deadline string `json:"deadline"`
+	}
+
+	var req Request
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		w.WriteHeader(400)
+		http.Error(w, "invalid json", http.StatusBadRequest)
+		return
+	}
+
+	partHeader := strings.SplitN(authHeader, "Bearer ", 2)
+	if len(partHeader) < 2 || strings.TrimSpace(partHeader[1]) == "" {
+		http.Error(w, "invalid token format", http.StatusUnauthorized)
+		return
+	}
+
+	jwtToken := partHeader[1]
+
+	verifiedToken, err := jwt.Verify(jwt.HS256, SharedKey, []byte(jwtToken))
+	if err != nil {
+		http.Error(w, "invalid token", http.StatusUnauthorized)
+		return
+	}
+
+	var claims TokenClaims
+	err = verifiedToken.Claims(&claims)
+	if err != nil {
+		http.Error(w, "invalid claims", http.StatusUnauthorized)
+		return
+	}
+	w.WriteHeader(200)
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(Response{Message: "success created group " + req.Name})
+
+	userID := claims.UserID
+	fc.friendService.CreateGroupWithDeadline(req.Name, req.Deadline, userID)
+
+}
+
 /*
 {
     "Username": "togelbos",

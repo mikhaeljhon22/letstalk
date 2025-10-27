@@ -17,14 +17,17 @@ import (
 )
 
 type UserController struct {
-	s           *services.UserService
-	mailService *services.MailService
+	s             *services.UserService
+	mailService   *services.MailService
+	EmailJobs     chan services.EmailJob
+	friendService *services.FriendService
 }
 
 func NewUserController(s *services.UserService,
-	mailService *services.MailService) *UserController {
+	mailService *services.MailService,
+	friendService *services.FriendService) *UserController {
 	return &UserController{s: s,
-		mailService: mailService}
+		mailService: mailService, friendService: friendService}
 }
 
 var SharedKey = []byte("sercrethatmaycontainch@r$32chars")
@@ -35,7 +38,6 @@ type TokenClaims struct {
 }
 
 func (c *UserController) SignUpAddUser(w http.ResponseWriter, r *http.Request) {
-
 	type Request struct {
 		Username string `json:"username"`
 		Email    string `json:"email"`
@@ -53,29 +55,104 @@ func (c *UserController) SignUpAddUser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	e := &emitter.Emitter{}
+
 	e.On("Signup", func(event *emitter.Event) {
 		data := event.Args
+
+		username := data[0].(string)
+		email := data[1].(string)
 		password := data[2].(string)
 
 		hashPw, _ := services.HashPassword(password)
-		user := entitys.UsersLetstalk{
-			Username: data[0].(string),
-			Email:    data[1].(string),
-			Password: hashPw,
-		}
-		signup := c.s.SignUpAddUser(user)
 		uuid := uuid.New()
 		meUuid := uuid.String()
 
-		c.s.StoreCodeVerif(data[0].(string), meUuid)
-		c.mailService.SendEmail(data[1].(string), "Confirmation Verification", "http://localhost:8081/verif"+meUuid)
+		user := entitys.UsersLetstalk{
+			Username:     username,
+			Email:        email,
+			Password:     hashPw,
+			ReferralCode: meUuid,
+		}
+		c.s.SignUpAddUser(user)
 
-		resp := Response{Message: fmt.Sprintf("%v", signup)}
+		c.s.StoreCodeVerif(username, meUuid)
 
+		c.EmailJobs <- services.EmailJob{
+			To:      email,
+			Subject: "Confirmation Verification",
+			Body:    "Klik link untuk verifikasi: http://localhost:8081/verif/" + meUuid,
+		}
+
+		resp := Response{Message: "success create account, please check your email"}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(resp)
 	})
+
 	e.Emit("Signup", req.Username, req.Email, req.Password)
+}
+
+func (c *UserController) SignUpWithReferral(w http.ResponseWriter, r *http.Request) {
+	type Request struct {
+		Username     string `json:"username"`
+		Email        string `json:"email"`
+		Password     string `json:"password"`
+		ReferralCode string `json:"referralCode"`
+	}
+
+	type Response struct {
+		Message string `json:"message"`
+	}
+
+	var req Request
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid json", http.StatusBadRequest)
+		return
+	}
+
+	// Inisialisasi emitter
+	e := &emitter.Emitter{}
+
+	// Event handler Signup
+	e.On("Signup", func(event *emitter.Event) {
+		data := event.Args
+
+		username := data[0].(string)
+		email := data[1].(string)
+		password := data[2].(string)
+		referralCode := data[3].(string)
+
+		// Hash password dan simpan user
+		hashPw, _ := services.HashPassword(password)
+		uuid := uuid.New()
+		meUuid := uuid.String()
+
+		user := entitys.UsersLetstalk{
+			Username:     username,
+			Email:        email,
+			Password:     hashPw,
+			ReferralCode: meUuid,
+		}
+		c.s.SignUpAddUser(user)
+
+		// Buat kode verifikasi
+
+		c.s.StoreCodeVerif(username, meUuid)
+
+		c.EmailJobs <- services.EmailJob{
+			To:      email,
+			Subject: "Confirmation Verification",
+			Body:    "Klik link untuk verifikasi: http://localhost:8081/verif/" + meUuid,
+		}
+
+		userID := c.s.FindUserID(username)
+		signUpWithReferral := c.friendService.SignUpWithReferral(userID, referralCode)
+		resp := Response{Message: signUpWithReferral}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(resp)
+	})	
+
+	// Emit event Signup
+	e.Emit("Signup", req.Username, req.Email, req.Password, req.ReferralCode)
 }
 
 func (c *UserController) GenerateToken(w http.ResponseWriter, r *http.Request) {

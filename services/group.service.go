@@ -37,3 +37,7 @@ func (gs *GroupService) OnlyAdminCanChat(groupName string, onlyAdmin int) pq.Int
 func (gs *GroupService) CheckAdminCanChatOrNo(groupName string) pq.Int64Array {
 	return gs.groupRepo.CheckAdminCanChatOrNo(groupName)
 }
+
+func (gs *GroupService) GuardCreateGroup(ownerID int) bool {
+	return gs.groupRepo.GuardCreateGroup(ownerID)
+}

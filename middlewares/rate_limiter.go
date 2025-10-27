@@ -8,7 +8,7 @@ import (
 )
 
 func RateLimit(next func(w http.ResponseWriter, r *http.Request)) http.Handler {
-	limiter := rate.NewLimiter(1, 2)
+	limiter := rate.NewLimiter(1, 100)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if limiter.Allow() {
 			type Response struct {
